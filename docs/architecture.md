@@ -62,4 +62,4 @@ Key is matched as a substring of the filename (lowercase).
 
 - Gateway → Azure APIs: VM Managed Identity (no credentials needed on lab VM)
 - ACI → private registry: `ACI_REGISTRY_*` env vars
-- ACI → Azure Files: storage account key (`ACI_FILES_KEY`)
+- ACI → Azure Files: storage account key, read from Azure with the VM managed identity at each launch

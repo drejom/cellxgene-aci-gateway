@@ -80,7 +80,6 @@ job "cellxgene-gateway" {
         # ── Azure Files ───────────────────────────────────────────────────────
         ACI_FILES_ACCOUNT       = "${ACI_FILES_ACCOUNT}"
         ACI_FILES_SHARE         = "cellxgene-data"
-        ACI_FILES_KEY           = "${ACI_FILES_KEY}"
       }
 
       resources {

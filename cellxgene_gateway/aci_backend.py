@@ -5,7 +5,8 @@ Replaces SubprocessBackend with Azure Container Instance provisioning.
 Each dataset gets its own ACI container group, spun up on demand and torn
 down after GATEWAY_EXPIRE_SECONDS of inactivity.
 
-Authentication: VM Managed Identity (no credentials required).
+Authentication: VM Managed Identity (no credentials required). Its role must
+allow Microsoft.Storage/storageAccounts/listKeys/action on ACI_FILES_ACCOUNT.
 Network: ACI containers join the lab VNET subnet, gateway reaches them
          via private IP on port 5005.
 
@@ -21,7 +22,6 @@ Required env vars:
   ACI_REGISTRY_PASSWORD   - Registry password (optional)
   ACI_FILES_ACCOUNT       - Azure Files storage account name (e.g. kdlcellxgene)
   ACI_FILES_SHARE         - Azure Files share name (default: cellxgene-data)
-  ACI_FILES_KEY           - Azure Files storage account key
 
 Storage model: Azure Files Premium share mounted at /data in each ACI container.
 No download at startup — files are already on the share. Cold start ~30s vs ~20min.
@@ -64,6 +64,7 @@ def _log_timing(event: str, dataset: str, elapsed_s: float = None, **extra):
     record.update(extra)
     _timing_logger().info(json.dumps(record))
 
+import requests
 from azure.identity import ManagedIdentityCredential
 from azure.mgmt.containerinstance import ContainerInstanceManagementClient
 from azure.mgmt.containerinstance.models import (
@@ -113,7 +114,6 @@ ACI_REGISTRY_USER = os.environ.get("ACI_REGISTRY_USER")
 ACI_REGISTRY_PASSWORD = os.environ.get("ACI_REGISTRY_PASSWORD")
 ACI_FILES_ACCOUNT = os.environ.get("ACI_FILES_ACCOUNT", "kdlcellxgene")
 ACI_FILES_SHARE  = os.environ.get("ACI_FILES_SHARE", "cellxgene-data")
-ACI_FILES_KEY    = os.environ.get("ACI_FILES_KEY")
 CELLXGENE_PORT = 5005
 POLL_INTERVAL = 5   # seconds between ACI state polls
 POLL_TIMEOUT = 600  # seconds before giving up on provisioning (10 min for large images)
@@ -131,6 +131,20 @@ class ACIBackend:
         self._client = ContainerInstanceManagementClient(
             self._credential, SUBSCRIPTION_ID
         )
+
+    def _storage_account_key(self) -> str:
+        """Read the current key from Azure, so a rotated key needs no redeploy."""
+        token = self._credential.get_token("https://management.azure.com/.default").token
+        response = requests.post(
+            f"https://management.azure.com/subscriptions/{SUBSCRIPTION_ID}"
+            f"/resourceGroups/{RESOURCE_GROUP}/providers/Microsoft.Storage"
+            f"/storageAccounts/{ACI_FILES_ACCOUNT}/listKeys",
+            params={"api-version": "2023-05-01"},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=30,
+        )
+        response.raise_for_status()
+        return response.json()["keys"][0]["value"]
 
     def _container_group_name(self, file_path: str) -> str:
         """Stable, Azure-safe name derived from the dataset filename."""
@@ -235,16 +249,6 @@ class ACIBackend:
             Volume, AzureFileVolume, VolumeMount
         )
 
-        volume = Volume(
-            name="cellxgene-data",
-            azure_file=AzureFileVolume(
-                share_name=ACI_FILES_SHARE,
-                storage_account_name=ACI_FILES_ACCOUNT,
-                storage_account_key=ACI_FILES_KEY,
-                read_only=False,
-            )
-        )
-
         container = Container(
             name="cellxgene",
             image=ACI_IMAGE,
@@ -275,11 +279,20 @@ class ACIBackend:
             restart_policy="Never",
             subnet_ids=[ContainerGroupSubnetId(id=SUBNET_ID)] if SUBNET_ID else None,
             image_registry_credentials=registry_creds,
-            volumes=[volume],
         )
 
         _log_timing("aci_create_start", h5ad_filename, elapsed_s=time.monotonic()-t_start)
         try:
+            volume = Volume(
+                name="cellxgene-data",
+                azure_file=AzureFileVolume(
+                    share_name=ACI_FILES_SHARE,
+                    storage_account_name=ACI_FILES_ACCOUNT,
+                    storage_account_key=self._storage_account_key(),
+                    read_only=False,
+                )
+            )
+            group.volumes = [volume]
             poller = self._client.container_groups.begin_create_or_update(
                 RESOURCE_GROUP, group_name, group
             )

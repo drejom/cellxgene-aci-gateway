@@ -48,7 +48,6 @@ Key variables:
 | `AZURE_SUBNET_ID` | Full resource ID of the ACI subnet |
 | `ACI_CELLXGENE_IMAGE` | cellxgene container image |
 | `ACI_FILES_ACCOUNT` | Storage account name |
-| `ACI_FILES_KEY` | Storage account key |
 | `ACI_DATASET_RESOURCES` | Per-dataset CPU/memory overrides (JSON) |
 | `GATEWAY_EXPIRE_SECONDS` | Idle timeout before ACI teardown (default 3600) |
 
