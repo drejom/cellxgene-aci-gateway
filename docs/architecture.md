@@ -21,6 +21,9 @@ cellxgene-aci-gateway  (this repo, runs as Nomad job on lab VM)
     │  on GATEWAY_EXPIRE_SECONDS inactivity:
     │    7. ACIBackend.terminate() → delete container group
     │
+    │  The idle check lists viewers from Azure each minute, so it also stops
+    │  viewers started before a gateway restart.
+    │
     ▼
 Azure Container Instance  (per dataset, ephemeral)
     │  image: ghcr.io/drejom/cellxgene-aci-gateway/cellxgene:1.3.0

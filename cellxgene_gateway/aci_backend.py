@@ -131,6 +131,7 @@ class ACIBackend:
         self._client = ContainerInstanceManagementClient(
             self._credential, SUBSCRIPTION_ID
         )
+        self._deletions = {}
 
     def _storage_account_key(self) -> str:
         """Read the current key from Azure, so a rotated key needs no redeploy."""
@@ -172,6 +173,9 @@ class ACIBackend:
 
         # Check if container already exists and is running — skip provisioning
         try:
+            if group_name in self._deletions:
+                # Azure refuses to create a group that it is still deleting.
+                self._deletions[group_name].wait()
             existing = self._client.container_groups.get(RESOURCE_GROUP, group_name)
             ex_state = existing.provisioning_state
             ex_ip = existing.ip_address
@@ -387,12 +391,19 @@ class ACIBackend:
         cache_entry.set_loaded(group_name)  # pid = group_name for logging
 
 
+    def list_group_names(self):
+        """Names of every viewer container group that exists in Azure."""
+        groups = self._client.container_groups.list_by_resource_group(RESOURCE_GROUP)
+        return {g.name for g in groups if g.name.startswith("cellxgene-")}
+
     def terminate(self, group_name: str):
         """Delete the ACI container group."""
         if not group_name or not group_name.startswith("cellxgene-"):
             return
         try:
             logger.info(f"[ACI] Deleting container group {group_name}")
-            self._client.container_groups.begin_delete(RESOURCE_GROUP, group_name)
+            self._deletions[group_name] = self._client.container_groups.begin_delete(
+                RESOURCE_GROUP, group_name
+            )
         except Exception as e:
             logger.warning(f"[ACI] Delete failed for {group_name}: {e}")
