@@ -50,7 +50,6 @@ gw.data_sources_initialized = True  # prevents _init_on_first_wsgi_request from 
 # 3. /api/status — dataset container states for pills UI
 from flask import jsonify
 from cellxgene_gateway.cache_entry import CacheEntryStatus
-from cellxgene_gateway.cache_key import CacheKey
 
 def _check_aci_state(file_path):
     """Check live ACI container state for a dataset. Returns None if ACI backend not active."""
@@ -133,23 +132,15 @@ def _index_datasets():
 if os.environ.get("CELLXGENE_BACKEND", "subprocess").lower() == "aci":
     import cellxgene_gateway.backend_cache_patch  # noqa: F401
 
-def _adopt_running_viewers():
-    """Track viewers left by a previous gateway process, or nothing would stop them."""
-    for source in gw.item_sources:
-        for item in source.list_items(None).items:
-            key = CacheKey.for_lookup(source, source.lookup(item.descriptor))
-            if _check_aci_state(key.file_path) in ("loading", "provisioning"):
-                with gw.entry_lock:
-                    if gw.cache.check_entry(key) is None:
-                        gw.cache.create_entry(key, get_extra_scripts())
-
-
 def _start_background_tasks(worker):
     # Threads do not survive gunicorn's fork, so start them in the worker.
-    gw.start_pruner_thread()
     if os.environ.get("CELLXGENE_BACKEND", "subprocess").lower() == "aci":
-        cellxgene_gateway.backend_cache_patch.start_liveness_probe()
-        threading.Thread(target=_adopt_running_viewers, daemon=True).start()
+        from cellxgene_gateway import backend_cache, env
+        from cellxgene_gateway.aci_reaper import ACIReaper
+        reaper = ACIReaper(backend_cache.process_backend, gw.cache, env.expire_seconds)
+        threading.Thread(target=reaper, daemon=True, name="aci-reaper").start()
+    else:
+        gw.start_pruner_thread()
 
 
 # 5. Start server via gunicorn (threaded, not werkzeug dev server)

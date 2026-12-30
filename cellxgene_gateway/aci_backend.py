@@ -374,6 +374,11 @@ class ACIBackend:
         cache_entry.set_loaded(group_name)  # pid = group_name for logging
 
 
+    def list_group_names(self):
+        """Names of every viewer container group that exists in Azure."""
+        groups = self._client.container_groups.list_by_resource_group(RESOURCE_GROUP)
+        return {g.name for g in groups if g.name.startswith("cellxgene-")}
+
     def terminate(self, group_name: str):
         """Delete the ACI container group."""
         if not group_name or not group_name.startswith("cellxgene-"):
