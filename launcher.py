@@ -5,6 +5,7 @@ import json
 import logging
 import logging.handlers
 import os
+import threading
 from datetime import datetime, timezone
 
 
@@ -49,7 +50,7 @@ gw.data_sources_initialized = True  # prevents _init_on_first_wsgi_request from 
 # 3. /api/status — dataset container states for pills UI
 from flask import jsonify
 from cellxgene_gateway.cache_entry import CacheEntryStatus
-from cellxgene_gateway.backend_cache import BackendCache
+from cellxgene_gateway.cache_key import CacheKey
 
 def _check_aci_state(file_path):
     """Check live ACI container state for a dataset. Returns None if ACI backend not active."""
@@ -132,14 +133,33 @@ def _index_datasets():
 if os.environ.get("CELLXGENE_BACKEND", "subprocess").lower() == "aci":
     import cellxgene_gateway.backend_cache_patch  # noqa: F401
 
-# 5. Start server via gunicorn (multi-worker, not werkzeug dev server)
+def _adopt_running_viewers():
+    """Track viewers left by a previous gateway process, or nothing would stop them."""
+    for source in gw.item_sources:
+        for item in source.list_items(None).items:
+            key = CacheKey.for_lookup(source, source.lookup(item.descriptor))
+            if _check_aci_state(key.file_path) in ("loading", "provisioning"):
+                with gw.entry_lock:
+                    if gw.cache.check_entry(key) is None:
+                        gw.cache.create_entry(key, get_extra_scripts())
+
+
+def _start_background_tasks(worker):
+    # Threads do not survive gunicorn's fork, so start them in the worker.
+    gw.start_pruner_thread()
+    if os.environ.get("CELLXGENE_BACKEND", "subprocess").lower() == "aci":
+        cellxgene_gateway.backend_cache_patch.start_liveness_probe()
+        threading.Thread(target=_adopt_running_viewers, daemon=True).start()
+
+
+# 5. Start server via gunicorn (threaded, not werkzeug dev server)
 # werkzeug dev server serialises all requests — with 435k-cell datasets returning
 # 3-10MB binary payloads, concurrent annotation/layout/gene fetches queue up and
 # the browser fetch() times out, showing 'Unexpected HTTP error'.
-# gunicorn with sync workers + threads handles concurrent requests correctly.
+# gunicorn threads handle concurrent requests correctly. Use one worker: the viewer
+# cache lives in process memory, so a second worker would stop viewers the first is using.
 port = int(os.environ.get("GATEWAY_PORT", 5005))
-workers = int(os.environ.get("GATEWAY_WORKERS", 2))
-threads = int(os.environ.get("GATEWAY_THREADS", 4))
+threads = int(os.environ.get("GATEWAY_THREADS", 8))
 timeout = int(os.environ.get("GATEWAY_TIMEOUT", 120))
 
 import gunicorn.app.base
@@ -160,10 +180,11 @@ class _StandaloneApp(gunicorn.app.base.BaseApplication):
 
 _StandaloneApp(gw.app, {
     "bind": f"0.0.0.0:{port}",
-    "workers": workers,
+    "workers": 1,
     "threads": threads,
     "timeout": timeout,
-    "worker_class": "sync",
+    "worker_class": "gthread",
+    "post_worker_init": _start_background_tasks,
     "accesslog": "-",
     "errorlog": "-",
     "loglevel": "info",

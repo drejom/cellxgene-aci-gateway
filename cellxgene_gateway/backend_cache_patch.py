@@ -141,8 +141,8 @@ if backend_type == "aci":
                 _log.warning(f"[ACI] liveness probe loop error: {e}")
             __import__("time").sleep(30)
 
-    _probe_thread = threading.Thread(target=_liveness_probe, daemon=True, name="aci-liveness")
-    _probe_thread.start()
+    def start_liveness_probe():
+        threading.Thread(target=_liveness_probe, daemon=True, name="aci-liveness").start()
 
     import logging
     logging.getLogger("cellxgene_gateway").info(
