@@ -51,9 +51,10 @@ class ACIReaper:
             last_used = max([self.first_seen[name], *(e.timestamp for e in entries)])
             if current_time_stamp() - last_used > self.expire_seconds:
                 logger.info(f"[ACI] {name} idle for over {self.expire_seconds}s")
+                # Delete first: a relaunch must find the deletion and wait for it.
+                self.backend.terminate(name)
                 for entry in entries:
                     entry.status = CacheEntryStatus.terminated
-                self.backend.terminate(name)
 
         cutoff = current_time_stamp() - self.expire_seconds
         for entry in list(self.cache.entry_list):

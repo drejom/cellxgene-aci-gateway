@@ -131,6 +131,7 @@ class ACIBackend:
         self._client = ContainerInstanceManagementClient(
             self._credential, SUBSCRIPTION_ID
         )
+        self._deletions = {}
 
     def _container_group_name(self, file_path: str) -> str:
         """Stable, Azure-safe name derived from the dataset filename."""
@@ -158,6 +159,9 @@ class ACIBackend:
 
         # Check if container already exists and is running — skip provisioning
         try:
+            if group_name in self._deletions:
+                # Azure refuses to create a group that it is still deleting.
+                self._deletions[group_name].wait()
             existing = self._client.container_groups.get(RESOURCE_GROUP, group_name)
             ex_state = existing.provisioning_state
             ex_ip = existing.ip_address
@@ -385,6 +389,8 @@ class ACIBackend:
             return
         try:
             logger.info(f"[ACI] Deleting container group {group_name}")
-            self._client.container_groups.begin_delete(RESOURCE_GROUP, group_name)
+            self._deletions[group_name] = self._client.container_groups.begin_delete(
+                RESOURCE_GROUP, group_name
+            )
         except Exception as e:
             logger.warning(f"[ACI] Delete failed for {group_name}: {e}")
