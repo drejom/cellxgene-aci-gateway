@@ -44,5 +44,5 @@ az network vnet subnet update \
   --output none
 
 echo ""
-echo "==> Done. Storage account key (add to vault / env):"
-echo "    ACI_FILES_KEY=$KEY"
+echo "==> Done. The gateway reads the storage key itself, so grant its VM identity"
+echo "    Microsoft.Storage/storageAccounts/listKeys/action on $STORAGE_ACCOUNT_NAME."
