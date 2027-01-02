@@ -32,7 +32,7 @@ Gateway listens on port 5005. Point a reverse proxy at it.
   - A VNet subnet delegated to ACI (`Microsoft.ContainerInstance/containerGroups`)
   - An Azure Files Premium share (≥100 GiB) with datasets uploaded
   - VM Managed Identity **or** Service Principal with `Contributor` on the resource group
-- Docker (gateway) or Nomad (see `deploy/nomad.hcl`)
+- Docker (see `deploy/docker-compose.yml`)
 
 ## Configuration
 
