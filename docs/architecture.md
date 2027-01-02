@@ -9,7 +9,7 @@ User browser
 Traefik (reverse proxy)
     │  routes cellxgene.omeally.com → gateway:5005
     ▼
-cellxgene-aci-gateway  (this repo, runs as Nomad job on lab VM)
+cellxgene-aci-gateway  (this repo, runs as a Docker Compose service on lab VM)
     │  on first /view/<dataset>/ request:
     │    1. BackendCache miss → ACIBackend.launch()
     │    2. Create ACI container group (Azure Container Instances)
@@ -56,7 +56,7 @@ Key is matched as a substring of the filename (lowercase).
 
 ## Network
 
-- Gateway lives on lab VM (172.16.100.20) with Nomad
+- Gateway lives on lab VM (172.16.100.20) under Docker Compose, deployed by OMHQ Komodo
 - ACI containers get private IPs in 10.2.1.0/24 (aci subnet)
 - Gateway reaches ACI via private IP — no public exposure needed
 - Azure Files mounted via SMB over private endpoint (service endpoint on aci subnet)
